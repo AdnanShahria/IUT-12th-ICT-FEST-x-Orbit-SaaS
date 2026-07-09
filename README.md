@@ -160,4 +160,8 @@ above by talking to the API only.
 
 ## Debugging Progress
 
-A full breakdown of the bugs identified in the `app/services` directory, including critical concurrency flaws, lock contentions, and minor code inefficiencies, is documented in the [Services_bug&Solution.md](./Services_bug&Solution.md) file.
+A comprehensive audit was conducted across four review passes covering all layers of the codebase (auth, routers, services, infrastructure). A total of **38 bugs** (27 Critical, 3 High, 8 Medium) and **6 minor issues** were identified and fixed across **13 files**.
+
+The complete bug report, including file/line references, root cause analysis, diff-format fixes, severity breakdowns, and before/after comparison tables, is available in:
+
+- **[bug_report.md](./bug_report.md)** — Unified bug report (tie-breaking submission)
