@@ -3,6 +3,7 @@ import time
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .. import cache
@@ -77,6 +78,7 @@ def create_booking(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    # Rate limiting runs outside the DB transaction — it uses its own in-memory lock.
     ratelimit.record_and_check(user.id)
 
     start = parse_input_datetime(payload.start_time)
@@ -95,6 +97,10 @@ def create_booking(
     duration_hours = int(duration_hours)
     if duration_hours < MIN_DURATION_HOURS or duration_hours > MAX_DURATION_HOURS:
         raise AppError(400, "INVALID_BOOKING_WINDOW", "duration out of range")
+
+    # Acquire the exclusive write lock only for the critical section:
+    # conflict check, quota check, and the INSERT.
+    db.execute(text("BEGIN IMMEDIATE"))
 
     room = db.query(Room).filter(Room.id == payload.room_id, Room.org_id == user.org_id).first()
     if room is None:
@@ -120,7 +126,10 @@ def create_booking(
     db.commit()
     db.refresh(booking)
 
+    # Seed the stats cache from DB before incrementing (Bug 3 fix).
+    stats.get(db, room.id)
     stats.record_create(room.id, price_cents)
+    cache.invalidate_report(user.org_id)
     cache.invalidate_availability(room.id, start.date().isoformat())
     notifications.notify_created(booking)
 
@@ -164,6 +173,8 @@ def get_booking(
     )
     if booking is None:
         raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found")
+    if user.role != "admin" and booking.user_id != user.id:
+        raise AppError(404, "BOOKING_NOT_FOUND", "Booking not found")
 
     response = serialize_booking(booking)
     response["refunds"] = [
@@ -183,6 +194,8 @@ def cancel_booking(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    # Acquire the exclusive write lock only for the critical section.
+    db.execute(text("BEGIN IMMEDIATE"))
     booking = (
         db.query(Booking)
         .join(Room, Booking.room_id == Room.id)
@@ -206,13 +219,14 @@ def cancel_booking(
     else:
         refund_percent = 0
 
+    booking.status = "cancelled"
     refund_entry = log_refund(db, booking, refund_percent)
     refund_amount_cents = refund_entry.amount_cents
+    # db.commit() is intentionally omitted here because log_refund internally
+    # issues a db.commit() which flushes the status change atomically.
 
-    _settlement_pause()
-    booking.status = "cancelled"
-    db.commit()
-
+    # Seed the stats cache from DB before decrementing (Bug 3 fix).
+    stats.get(db, booking.room_id)
     stats.record_cancel(booking.room_id, booking.price_cents)
     cache.invalidate_report(user.org_id)
     cache.invalidate_availability(booking.room_id, booking.start_time.date().isoformat())

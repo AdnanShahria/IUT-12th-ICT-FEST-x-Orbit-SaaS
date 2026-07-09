@@ -18,7 +18,7 @@ def set_report(org_id: int, frm: str, to: str, value: dict) -> None:
 
 
 def invalidate_report(org_id: int) -> None:
-    for key in [k for k in _report_cache if k[0] == org_id]:
+    for key in [k for k in list(_report_cache.keys()) if k[0] == org_id]:
         _report_cache.pop(key, None)
 
 

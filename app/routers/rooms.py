@@ -2,6 +2,7 @@
 from datetime import datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .. import cache
@@ -45,6 +46,7 @@ def create_room(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
+    db.execute(text("BEGIN IMMEDIATE"))
     room = Room(
         org_id=admin.org_id,
         name=payload.name,
@@ -107,7 +109,7 @@ def room_stats(
     user: User = Depends(get_current_user),
 ):
     room = _get_org_room(db, room_id, user.org_id)
-    current = stats.get(room.id)
+    current = stats.get(db, room.id)
     return {
         "room_id": room.id,
         "total_confirmed_bookings": current["count"],

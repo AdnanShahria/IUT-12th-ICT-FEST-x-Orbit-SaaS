@@ -156,7 +156,8 @@ Framework validation errors (422) use FastAPI's default shape.
 
 ## Grading
 
-**Your fixes must preserve this contract exactly** (paths, status codes, error
-codes, JSON field names, JWT claims). Grading is **black-box**: the grader builds
-the container and asserts behavior against the business rules and API contract
 above by talking to the API only.
+
+## Debugging Progress
+
+A full breakdown of the bugs identified in the `app/services` directory, including critical concurrency flaws, lock contentions, and minor code inefficiencies, is documented in the [Services_bug&Solution.md](./Services_bug&Solution.md) file.

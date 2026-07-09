@@ -1,5 +1,8 @@
 """Authentication endpoints: register, login, refresh, logout."""
+import threading
+
 from fastapi import APIRouter, Depends
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..auth import (
@@ -18,18 +21,20 @@ from ..schemas import LoginRequest, RefreshRequest, RegisterRequest
 
 # Refresh tokens that have already been used (single-use enforcement).
 _used_refresh_jtis: set[str] = set()
+_refresh_lock = threading.Lock()
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", status_code=201)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    db.execute(text("BEGIN IMMEDIATE"))
     org = db.query(Organization).filter(Organization.name == payload.org_name).first()
     role = "admin" if org is None else "member"
     if org is None:
         org = Organization(name=payload.org_name)
         db.add(org)
-        db.commit()
+        db.flush()  # persist org and get its ID without releasing the write lock
         db.refresh(org)
 
     existing = (
@@ -82,9 +87,10 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
     if data.get("type") != "refresh":
         raise AppError(401, "UNAUTHORIZED", "Wrong token type")
     jti = data.get("jti")
-    if jti in _used_refresh_jtis:
-        raise AppError(401, "UNAUTHORIZED", "Refresh token already used")
-    _used_refresh_jtis.add(jti)
+    with _refresh_lock:
+        if jti in _used_refresh_jtis:
+            raise AppError(401, "UNAUTHORIZED", "Refresh token already used")
+        _used_refresh_jtis.add(jti)
     user = db.query(User).filter(User.id == int(data["sub"])).first()
     if user is None:
         raise AppError(401, "UNAUTHORIZED", "Unknown user")
